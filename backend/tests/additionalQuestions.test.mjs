@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import AppError from "../src/lib/appError.ts";
 import {
-  assertQuestionEditsAreSafe,
+  assertExistingQuestionAnswerShapeIsUnchanged,
   emptyAdditionalAnswers,
   formatAdditionalAnswers,
   normalizeAdditionalAnswers,
@@ -453,7 +453,7 @@ test("formatting admin-added rows does not enforce required answers", () => {
   ]);
 });
 
-test("post-registration edits allow labels, option labels, ordering, and optional additions", () => {
+test("post-registration edits allow descriptive edits, required toggles, additions, and deletions", () => {
   const current = validateAdditionalQuestions([
     textQuestion({ label: " Notes ", required: true, maxLength: 100 }),
     optionsQuestion(),
@@ -465,19 +465,20 @@ test("post-registration edits allow labels, option labels, ordering, and optiona
       id: uuid(1),
       label: "Transport notes",
       helpText: "  Tell us how you are arriving  ",
-      required: true,
+      required: false,
       maxLength: 100,
     }),
-    pillsQuestion({
-      options: [option(103, " Evening "), option(101, " Morning "), option(102, " Afternoon ")],
-    }),
     optionsQuestion({
-      options: [option(102, " Chicken "), option(101, " Vegetarian ")],
+      options: [
+        option(102, " Chicken "),
+        option(101, " Vegetarian "),
+        option(201, " Vegan "),
+      ],
     }),
-    textQuestion({ id: uuid(6), label: "Optional extra", required: false }),
+    textQuestion({ id: uuid(6), label: "Mandatory extra", required: true, maxLength: 100 }),
   ]);
 
-  assert.doesNotThrow(() => assertQuestionEditsAreSafe(current, next));
+  assert.doesNotThrow(() => assertExistingQuestionAnswerShapeIsUnchanged(current, next));
 });
 
 test("post-registration edits reject changes that reinterpret stored answers", () => {
@@ -489,29 +490,24 @@ test("post-registration edits reject changes that reinterpret stored answers", (
 
   const cases = [
     {
-      name: "deletion",
-      next: [current[1], current[2]],
-      message: /cannot be deleted/,
-    },
-    {
       name: "type change",
       next: [dateQuestion({ id: uuid(1) }), current[1], current[2]],
-      message: /structural changes/,
-    },
-    {
-      name: "required change",
-      next: [textQuestion({ maxLength: 100, required: true }), current[1], current[2]],
-      message: /structural changes/,
+      message: /answer type cannot change/,
     },
     {
       name: "text length change",
       next: [textQuestion({ maxLength: 50 }), current[1], current[2]],
-      message: /structural changes/,
+      message: /answer settings cannot change/,
     },
     {
       name: "pill cardinality change",
       next: [current[0], current[1], pillsQuestion({ multiple: true })],
-      message: /structural changes/,
+      message: /answer settings cannot change/,
+    },
+    {
+      name: "pill selection limit change",
+      next: [current[0], current[1], pillsQuestion({ minSelections: 1 })],
+      message: /answer settings cannot change/,
     },
     {
       name: "removed option",
@@ -522,21 +518,14 @@ test("post-registration edits reject changes that reinterpret stored answers", (
       ],
       message: /Options cannot be removed/,
     },
-    {
-      name: "new required question",
-      next: [
-        ...current,
-        textQuestion({ id: uuid(7), label: "Mandatory extra", required: true }),
-      ],
-      message: /New required questions/,
-    },
   ];
 
   for (const { name, next, message } of cases) {
     assertBadRequest(
-      () => assertQuestionEditsAreSafe(current, validateAdditionalQuestions(next)),
+      () => assertExistingQuestionAnswerShapeIsUnchanged(current, validateAdditionalQuestions(next)),
       message
     );
+    void name;
   }
 });
 
@@ -655,7 +644,7 @@ test("conditional questions can chain from another conditional dropdown", () => 
   );
 });
 
-test("post-registration edits reject conditional visibility changes", () => {
+test("post-registration edits lock conditional visibility except when its parent is deleted", () => {
   const current = validateAdditionalQuestions([
     optionsQuestion(),
     textQuestion({
@@ -667,16 +656,35 @@ test("post-registration edits reject conditional visibility changes", () => {
   const changedOption = structuredClone(current);
   changedOption[1].showIf.optionId = uuid(102);
   assertBadRequest(
-    () => assertQuestionEditsAreSafe(current, validateAdditionalQuestions(changedOption)),
+    () => assertExistingQuestionAnswerShapeIsUnchanged(current, validateAdditionalQuestions(changedOption)),
     /Conditional visibility/
   );
 
   const removedCondition = structuredClone(current);
   delete removedCondition[1].showIf;
   assertBadRequest(
-    () => assertQuestionEditsAreSafe(current, validateAdditionalQuestions(removedCondition)),
+    () => assertExistingQuestionAnswerShapeIsUnchanged(current, validateAdditionalQuestions(removedCondition)),
     /Conditional visibility/
   );
 
-  assert.doesNotThrow(() => assertQuestionEditsAreSafe(current, structuredClone(current)));
+  const noCondition = validateAdditionalQuestions([
+    optionsQuestion(),
+    textQuestion({ id: uuid(6) }),
+  ]);
+  const addedCondition = validateAdditionalQuestions([
+    optionsQuestion(),
+    textQuestion({
+      id: uuid(6),
+      showIf: { questionId: uuid(3), optionId: uuid(101) },
+    }),
+  ]);
+  assertBadRequest(
+    () => assertExistingQuestionAnswerShapeIsUnchanged(noCondition, addedCondition),
+    /Conditional visibility/
+  );
+
+  // Deleting the parent lets the surviving child drop the invalid condition.
+  const parentDeleted = validateAdditionalQuestions([textQuestion({ id: uuid(6) })]);
+  assert.doesNotThrow(() => assertExistingQuestionAnswerShapeIsUnchanged(current, parentDeleted));
+  assert.doesNotThrow(() => assertExistingQuestionAnswerShapeIsUnchanged(current, structuredClone(current)));
 });

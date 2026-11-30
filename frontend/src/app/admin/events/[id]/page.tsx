@@ -846,6 +846,7 @@ export default function AdminEventPage() {
           }
           onRequirementsChange={setEditRequirements}
           disabled={!editing}
+          lockAnswerShape={participantsLoading || participants.length > 0}
         />
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">

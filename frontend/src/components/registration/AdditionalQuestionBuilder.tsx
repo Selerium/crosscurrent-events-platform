@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/Input";
@@ -23,13 +24,20 @@ type Props = {
   value: AdditionalQuestion[];
   onChange: (questions: AdditionalQuestion[]) => void;
   disabled?: boolean;
+  /** Locks answer-shape edits for questions that already have registrations. */
+  lockAnswerShape?: boolean;
 };
 
 export default function AdditionalQuestionBuilder({
   value,
   onChange,
   disabled = false,
+  lockAnswerShape = false,
 }: Props) {
+  // Capture the questions that existed when editing began; questions added in
+  // this session remain fully editable even when existing ones are locked.
+  const [lockedIds] = useState(() => new Set(value.map((question) => question.id)));
+
   // Every mutation is sanitized so deleting a parent dropdown, removing its
   // option, or reordering questions cannot leave a dangling condition.
   function commit(questions: AdditionalQuestion[]) {
@@ -56,8 +64,12 @@ export default function AdditionalQuestionBuilder({
     );
   }
 
+  function isShapeLocked(questionId: string) {
+    return lockAnswerShape && lockedIds.has(questionId);
+  }
+
   function changeType(question: AdditionalQuestion, type: AdditionalQuestionType) {
-    if (question.type === type) return;
+    if (question.type === type || isShapeLocked(question.id)) return;
     const replacement = newAdditionalQuestion(type);
     const next = { ...replacement, id: question.id, label: question.label, helpText: question.helpText, required: question.required };
     if (
@@ -108,6 +120,7 @@ export default function AdditionalQuestionBuilder({
 
       {value.map((question, questionIndex) => {
         const options = question.options ?? [];
+        const shapeLocked = isShapeLocked(question.id);
         const hasOptions = question.type === "options" || question.type === "pills";
         const maximum = question.multiple ? options.length : 1;
         const parentDropdowns = value
@@ -141,7 +154,7 @@ export default function AdditionalQuestionBuilder({
               </div>
               <div className="flex flex-col gap-2">
                 <Label>Type</Label>
-                <Select disabled={disabled} value={question.type} onValueChange={(type) => changeType(question, type as AdditionalQuestionType)}>
+                <Select disabled={disabled || shapeLocked} value={question.type} onValueChange={(type) => changeType(question, type as AdditionalQuestionType)}>
                   <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="text">Text field</SelectItem>
@@ -160,7 +173,7 @@ export default function AdditionalQuestionBuilder({
                   <input
                     type="checkbox"
                     className="size-4 accent-neutral-600"
-                    disabled={disabled}
+                    disabled={disabled || shapeLocked}
                     checked={Boolean(question.showIf)}
                     onChange={(event) => {
                       const first = parentDropdowns[0];
@@ -179,7 +192,7 @@ export default function AdditionalQuestionBuilder({
                     <div className="flex flex-col gap-2">
                       <Label>When question</Label>
                       <Select
-                        disabled={disabled}
+                        disabled={disabled || shapeLocked}
                         value={question.showIf.questionId}
                         onValueChange={(questionId) => {
                           const nextParent = parentDropdowns.find((entry) => entry.id === questionId);
@@ -203,7 +216,7 @@ export default function AdditionalQuestionBuilder({
                     <div className="flex flex-col gap-2">
                       <Label>Selected answer</Label>
                       <Select
-                        disabled={disabled}
+                        disabled={disabled || shapeLocked}
                         value={question.showIf.optionId}
                         onValueChange={(optionId) =>
                           setCondition(question.id, { ...question.showIf!, optionId })
@@ -234,28 +247,34 @@ export default function AdditionalQuestionBuilder({
               Required for attendees
             </label>
 
+            {shapeLocked && (
+              <p className="text-xs text-muted-foreground">
+                Answer type and settings are locked because registrations already exist.
+              </p>
+            )}
+
             {(question.type === "text" || question.type === "textarea") && (
               <div className="flex max-w-xs flex-col gap-2">
                 <Label htmlFor={`question-max-${question.id}`}>Maximum characters</Label>
-                <Input id={`question-max-${question.id}`} type="number" min={1} max={5000} disabled={disabled} value={question.maxLength ?? 5000} onChange={(event) => updateQuestion(question.id, { maxLength: Number(event.target.value) })} />
+                <Input id={`question-max-${question.id}`} type="number" min={1} max={5000} disabled={disabled || shapeLocked} value={question.maxLength ?? 5000} onChange={(event) => updateQuestion(question.id, { maxLength: Number(event.target.value) })} />
               </div>
             )}
 
             {question.type === "pills" && (
               <div className="flex flex-col gap-3">
                 <label className="flex w-fit items-center gap-2 text-sm font-medium">
-                  <input type="checkbox" checked={question.multiple ?? false} disabled={disabled} onChange={(event) => updateQuestion(question.id, { multiple: event.target.checked, minSelections: 0, maxSelections: event.target.checked ? options.length : 1 })} className="size-4 accent-neutral-600" />
+                  <input type="checkbox" checked={question.multiple ?? false} disabled={disabled || shapeLocked} onChange={(event) => updateQuestion(question.id, { multiple: event.target.checked, minSelections: 0, maxSelections: event.target.checked ? options.length : 1 })} className="size-4 accent-neutral-600" />
                   Allow multiple selections
                 </label>
                 {question.multiple && (
                   <div className="grid grid-cols-2 gap-3">
                     <div className="flex flex-col gap-2">
                       <Label>Minimum selections</Label>
-                      <Input type="number" min={0} max={maximum} disabled={disabled} value={question.minSelections ?? 0} onChange={(event) => updateQuestion(question.id, { minSelections: Number(event.target.value) })} />
+                      <Input type="number" min={0} max={maximum} disabled={disabled || shapeLocked} value={question.minSelections ?? 0} onChange={(event) => updateQuestion(question.id, { minSelections: Number(event.target.value) })} />
                     </div>
                     <div className="flex flex-col gap-2">
                       <Label>Maximum selections</Label>
-                      <Input type="number" min={1} max={maximum} disabled={disabled} value={question.maxSelections ?? maximum} onChange={(event) => updateQuestion(question.id, { maxSelections: Number(event.target.value) })} />
+                      <Input type="number" min={1} max={maximum} disabled={disabled || shapeLocked} value={question.maxSelections ?? maximum} onChange={(event) => updateQuestion(question.id, { maxSelections: Number(event.target.value) })} />
                     </div>
                   </div>
                 )}
@@ -278,7 +297,7 @@ export default function AdditionalQuestionBuilder({
                       [next[optionIndex + 1], next[optionIndex]] = [next[optionIndex], next[optionIndex + 1]];
                       updateQuestion(question.id, { options: next });
                     }}><ArrowDown /></Button>
-                    <Button type="button" size="icon" variant="ghost" aria-label="Delete option" disabled={disabled || options.length === 1} onClick={() => updateQuestion(question.id, { options: options.filter((item) => item.id !== option.id) })}><Trash2 /></Button>
+                    <Button type="button" size="icon" variant="ghost" aria-label="Delete option" disabled={disabled || shapeLocked || options.length === 1} onClick={() => updateQuestion(question.id, { options: options.filter((item) => item.id !== option.id) })}><Trash2 /></Button>
                   </div>
                 ))}
                 <Button type="button" size="sm" variant="outline" className="w-fit" disabled={disabled} onClick={() => updateQuestion(question.id, { options: [...options, { id: crypto.randomUUID(), label: `Option ${options.length + 1}` }] })}>

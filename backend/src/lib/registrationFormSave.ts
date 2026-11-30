@@ -1,6 +1,6 @@
 import AppError from "./appError.ts";
 import {
-  assertQuestionEditsAreSafe,
+  assertExistingQuestionAnswerShapeIsUnchanged,
   emptyAdditionalAnswers,
   validateAdditionalQuestions,
 } from "./additionalQuestions.ts";
@@ -21,7 +21,8 @@ export function hasRegistrationFormUpdate(body: Record<string, unknown>): boolea
 /**
  * Applies registration-form edits under the same row lock used by registration
  * creation. Shared by PUT /:id/registration-form and PATCH /:id so both paths
- * enforce the safe-edit rules and keep each registration's answer keys in sync.
+ * keep existing questions' answer shapes stable and each registration's answer
+ * keys in sync.
  */
 export async function saveRegistrationForm(
   tx: any,
@@ -51,7 +52,7 @@ export async function saveRegistrationForm(
   );
 
   if (event.registrations.length > 0) {
-    assertQuestionEditsAreSafe(currentQuestions, nextQuestions);
+    assertExistingQuestionAnswerShapeIsUnchanged(currentQuestions, nextQuestions);
   }
 
   const eventUpdate = await tx.event.update({

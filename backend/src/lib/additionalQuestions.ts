@@ -515,50 +515,51 @@ export function emptyAdditionalAnswers(questionsInput: unknown): AdditionalAnswe
 }
 
 /**
- * Checks a post-registration question edit. Labels, help text, option labels
- * and ordering may change, and optional questions may be added, but anything
- * that would reinterpret answers already stored on registrations is rejected.
+ * Existing questions keep the answer shape that registrations were saved
+ * against. Whole questions may be added or removed, and descriptive edits
+ * (labels, help text, option labels/order, new options, requiredness) are
+ * allowed. Deleting a parent question or one of its options may also strip the
+ * now-invalid condition from a surviving question; no other conditional change
+ * is allowed.
  */
-export function assertQuestionEditsAreSafe(
+export function assertExistingQuestionAnswerShapeIsUnchanged(
   currentQuestions: AdditionalQuestion[],
   nextQuestions: AdditionalQuestion[],
 ): void {
   const nextById = new Map(nextQuestions.map((question) => [question.id, question]));
+  const nextOptionIdsByQuestion = new Map(
+    nextQuestions.map((question) => [
+      question.id,
+      new Set((question.options ?? []).map((option) => option.id)),
+    ]),
+  );
 
   for (const current of currentQuestions) {
+    // Deleting a whole question is allowed; its stored answer keys are cleared
+    // by the save path.
     const next = nextById.get(current.id);
-    if (!next) {
+    if (!next) continue;
+
+    if (current.type !== next.type) {
       throw new AppError(
-        "Questions cannot be deleted after registrations exist",
+        `"${current.label}" answer type cannot change after registrations exist`,
         400,
       );
     }
 
     if (
-      current.type !== next.type ||
-      current.required !== next.required ||
       current.multiple !== next.multiple ||
       current.minSelections !== next.minSelections ||
       current.maxSelections !== next.maxSelections ||
       current.maxLength !== next.maxLength
     ) {
       throw new AppError(
-        `"${current.label}" has structural changes that are not allowed after registrations exist`,
+        `"${current.label}" answer settings cannot change after registrations exist`,
         400,
       );
     }
 
-    if (
-      (current.showIf?.questionId ?? null) !== (next.showIf?.questionId ?? null) ||
-      (current.showIf?.optionId ?? null) !== (next.showIf?.optionId ?? null)
-    ) {
-      throw new AppError(
-        `Conditional visibility for "${current.label}" cannot change after registrations exist`,
-        400,
-      );
-    }
-
-    const nextOptionIds = new Set((next.options ?? []).map((option) => option.id));
+    const nextOptionIds = nextOptionIdsByQuestion.get(next.id) ?? new Set<string>();
     for (const option of current.options ?? []) {
       if (!nextOptionIds.has(option.id)) {
         throw new AppError(
@@ -567,13 +568,40 @@ export function assertQuestionEditsAreSafe(
         );
       }
     }
-  }
 
-  const currentIds = new Set(currentQuestions.map((question) => question.id));
-  for (const question of nextQuestions) {
-    if (!currentIds.has(question.id) && question.required) {
+    const currentCondition = current.showIf;
+    if (!currentCondition) {
+      if (next.showIf) {
+        throw new AppError(
+          `Conditional visibility cannot be added to "${current.label}" after registrations exist`,
+          400,
+        );
+      }
+      continue;
+    }
+
+    const parentStillExists = nextById.has(currentCondition.questionId);
+    const optionStillExists = nextOptionIdsByQuestion
+      .get(currentCondition.questionId)
+      ?.has(currentCondition.optionId);
+    const conditionStillValid = parentStillExists && optionStillExists === true;
+
+    if (!conditionStillValid) {
+      if (next.showIf) {
+        throw new AppError(
+          `Conditional visibility for "${current.label}" cannot change after registrations exist`,
+          400,
+        );
+      }
+      continue;
+    }
+
+    if (
+      next.showIf?.questionId !== currentCondition.questionId ||
+      next.showIf.optionId !== currentCondition.optionId
+    ) {
       throw new AppError(
-        "New required questions cannot be added after registrations exist",
+        `Conditional visibility for "${current.label}" cannot change after registrations exist`,
         400,
       );
     }

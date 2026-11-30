@@ -13,6 +13,7 @@ type Props = {
   requirements: RegistrationRequirements;
   onRequirementsChange: (requirements: RegistrationRequirements) => void;
   disabled?: boolean;
+  lockAnswerShape?: boolean;
 };
 
 export default function RegistrationFormEditor({
@@ -21,6 +22,7 @@ export default function RegistrationFormEditor({
   requirements,
   onRequirementsChange,
   disabled = false,
+  lockAnswerShape = false,
 }: Props) {
   return (
     <section className="flex flex-col gap-4 rounded-lg border p-4">
@@ -41,6 +43,7 @@ export default function RegistrationFormEditor({
         value={questions}
         onChange={onQuestionsChange}
         disabled={disabled}
+        lockAnswerShape={lockAnswerShape}
       />
     </section>
   );

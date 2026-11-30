@@ -410,8 +410,8 @@ adminEventsHandler.patch("/:id", async (req, res) => {
         data,
       });
       // The admin event page saves the whole form (event details plus
-      // registration questions) in one PATCH. Reuse the locked, safe-edit
-      // registration-form save so both paths stay consistent.
+      // registration questions) in one PATCH. Reuse the locked registration-form
+      // save so both paths stay consistent.
       if (hasRegistrationFormUpdate(req.body)) {
         return await saveRegistrationForm(tx, req.params.id, req.body);
       }

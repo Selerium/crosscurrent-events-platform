@@ -417,43 +417,35 @@ try {
     fail("optionalAdditionBackfilled", error);
   }
 
-  // 7. Structural changes and new required questions are rejected.
+  // 7. Existing questions keep their answer shape after registrations exist.
   try {
-    const deleted = await req("PUT", `/admin/events/${event.id}/registration-form`, adminToken, {
-      additionalQuestions: nextQuestions.filter((q) => q.id !== questionIds.notes),
-    });
-    const newRequired = validateAdditionalQuestions([
-      ...nextQuestions,
-      {
-        id: newRequiredId,
-        type: "text",
-        label: "Mandatory extra",
-        required: true,
-        maxLength: 100,
-      },
-    ]);
-    const requiredAdded = await req("PUT", `/admin/events/${event.id}/registration-form`, adminToken, {
-      additionalQuestions: newRequired,
-    });
     const structural = nextQuestions.map((q) =>
       q.id === questionIds.sessions ? { ...q, multiple: true, maxSelections: 2 } : q
     );
     const structuralChanged = await req("PUT", `/admin/events/${event.id}/registration-form`, adminToken, {
       additionalQuestions: structural,
     });
+    const typeChanged = nextQuestions.map((q) =>
+      q.id === questionIds.notes ? { ...q, type: "textarea" } : q
+    );
+    const typeChangeAttempt = await req("PUT", `/admin/events/${event.id}/registration-form`, adminToken, {
+      additionalQuestions: typeChanged,
+    });
     step(
-      "unsafeEditsRejected",
-      deleted.status === 400 &&
-        requiredAdded.status === 400 &&
-        structuralChanged.status === 400,
+      "existingQuestionShapeLocked",
+      structuralChanged.status === 400 &&
+        /answer settings cannot change/i.test(structuralChanged.data?.message ?? "") &&
+        typeChangeAttempt.status === 400 &&
+        /answer type cannot change/i.test(typeChangeAttempt.data?.message ?? ""),
       {
-        deleted: deleted.status,
-        requiredAdded: requiredAdded.status,
         structuralChanged: structuralChanged.status,
+        structuralMessage: structuralChanged.data?.message,
+        typeChangeAttempt: typeChangeAttempt.status,
+        typeChangeMessage: typeChangeAttempt.data?.message,
       }
     );
   } catch (error) {
-    fail("unsafeEditsRejected", error);
+    fail("existingQuestionShapeLocked", error);
   }
 
   // 8. Admin-add leaves requiredness off but still validates supplied values.
@@ -559,7 +551,49 @@ try {
     fail("checkInDto", error);
   }
 
-  // 12. Minimum age: hidden in lists, blocked on detail and registration, but
+  // 12. Whole questions can be added and deleted; missing answers are backfilled.
+  try {
+    const withRequired = validateAdditionalQuestions([
+      ...nextQuestions.filter((q) => q.id !== questionIds.notes),
+      {
+        id: newRequiredId,
+        type: "text",
+        label: "Mandatory extra",
+        required: true,
+        maxLength: 100,
+      },
+    ]);
+    const updated = await req("PUT", `/admin/events/${event.id}/registration-form`, adminToken, {
+      additionalQuestions: withRequired,
+    });
+    const savedEvent = await prisma.event.findUnique({ where: { id: event.id } });
+    const savedRegistration = await prisma.registration.findUnique({
+      where: { id: attendeeRegistration.id },
+    });
+    const answers = savedRegistration?.additionalAnswers ?? {};
+    step(
+      "questionAddDeleteAllowed",
+      updated.status === 200 &&
+        (savedEvent?.additionalQuestions ?? []).length === 4 &&
+        !(savedEvent?.additionalQuestions ?? []).some(
+          (q) => q.id === questionIds.notes
+        ) &&
+        answers[questionIds.notes] === undefined &&
+        answers[newRequiredId] === null &&
+        answers[questionIds.sessions] === optionIds.evening &&
+        answers[questionIds.meal] === optionIds.vegetarian &&
+        answers[questionIds.extra] === null,
+      {
+        status: updated.status,
+        questions: savedEvent?.additionalQuestions,
+        answers,
+      }
+    );
+  } catch (error) {
+    fail("questionAddDeleteAllowed", error);
+  }
+
+  // 13. Minimum age: hidden in lists, blocked on detail and registration, but
   // visible to admins and eligible attendees.
   const underageToken = tokenFor(underage.id);
   const eligibleToken = tokenFor(eligible.id);
@@ -617,7 +651,7 @@ try {
     fail("minimumAge", error);
   }
 
-  // 13. Audience: students and leaders only see the events meant for them.
+  // 14. Audience: students and leaders only see the events meant for them.
   try {
     const studentList = await req("GET", "/events", eligibleToken);
     const leaderList = await req("GET", "/events", attendeeToken);
@@ -682,7 +716,7 @@ try {
     fail("registrationAudience", error);
   }
 
-  // 14. Media consent, notes, and roommate can each be made mandatory.
+  // 15. Media consent, notes, and roommate can each be made mandatory.
   try {
     const baseFlags = {
       requireSafeguardingDoc: false,
