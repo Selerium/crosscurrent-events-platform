@@ -227,7 +227,7 @@ const TUTORIALS: Tutorial[] = [
 
 export function TutorialLanding() {
   const [activeId, setActiveId] = useState<RoleId>("student");
-  const [announcementOpen, setAnnouncementOpen] = useState(true);
+  const [announcementOpen, setAnnouncementOpen] = useState(false);
   const tutorial = TUTORIALS.find((t) => t.id === activeId)!;
 
   return (
